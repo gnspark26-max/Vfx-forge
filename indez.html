@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><link rel="manifest" href="manifest-v2.json"><meta name="theme-color" content="#1b1d22"><link rel="icon" href="icon-192.png"><title>VFX Forge Mobile</title>
+<meta name="claude:search" content="A touch-friendly 3D visual effects editor for Roblox. Add particle emitters, shockwave rings and lightning beams, tune them with sliders in a live preview, and export an .rbxmx file for Roblox Studio. Has an MCP bridge so Claude can build effects from a prompt. Similar to a Roblox Studio VFX plugin.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:dark;--bg:#1b1d22;--bar:#24272e;--ln:#3a3f4a;--tx:#e8eaf0;--mut:#9aa1b0;--ac:#6fb6ff;--ok:#3ddc84;--bad:#ff5d5d;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font:14px system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;touch-action:manipulation}
+#app{display:flex;flex-direction:column;height:100%}
+.bar{display:flex;gap:6px;align-items:center;padding:6px;background:var(--bar);border-bottom:1px solid var(--ln)}
+.bar.t{border:0;border-top:1px solid var(--ln);overflow-x:auto}
+button{font:inherit;color:var(--tx);background:#14161a;border:1px solid var(--ln);border-radius:8px;min-height:40px;padding:0 12px;white-space:nowrap}
+button.p{background:var(--ac);color:#06121f;border-color:var(--ac);font-weight:700}
+button.d{color:var(--bad)}button.on{border-color:var(--ac)}
+.sp{flex:1}.bar:not(.t){overflow-x:auto}select{background:#14161a;color:var(--tx);border:1px solid var(--ln);border-radius:8px;min-height:40px;padding:0 8px}
+#vp{flex:1;position:relative;min-height:120px}canvas{display:block;width:100%;height:100%;touch-action:none}
+#ex{position:absolute;left:0;top:0;bottom:0;width:min(60%,230px);background:#14161acc;border-right:1px solid var(--ln);overflow:auto;display:none;padding:6px}
+#ex.o{display:block}
+.row{padding:10px;border-radius:8px;margin-bottom:4px;border:1px solid transparent}.row.s{border-color:var(--ac);background:#1f3550}
+#pn{max-height:38%;overflow:auto;background:var(--bar);padding:6px 10px;display:none}
+#pn.o{display:block}
+.f{display:grid;grid-template-columns:84px 1fr 44px;gap:8px;align-items:center;min-height:38px}
+.f input[type=range]{width:100%;height:28px}.f input[type=color]{width:44px;height:30px;border:0;background:none;padding:0}
+.f span:last-child{color:var(--mut);font-size:12px;text-align:right}
+#st{display:flex;gap:12px;padding:4px 8px;font-size:12px;color:var(--mut);background:#14161a;font-family:ui-monospace,monospace}
+#dot{width:9px;height:9px;border-radius:50%;background:var(--bad);display:inline-block;margin-right:4px}#dot.on{background:var(--ok)}
+#mcp{display:none;gap:6px;padding:6px;background:var(--bar)}#mcp.o{display:flex}#mcp input{flex:1;min-width:0;background:#14161a;color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:0 10px}
+</style></head><body><div id="app">
+<div class="bar"><button id="bn">New</button><button id="bx">Explorer</button><button id="bu">Undo</button><button id="br">Redo</button><span class="sp"></span><button id="bm"><span id="dot"></span>MCP</button><button id="b2">.rbxmx</button><button class="p" id="bd">Download .rbxm</button></div>
+<div id="mcp"><input id="mu" value="wss://YOUR-SERVER.onrender.com/ws/KEY" aria-label="MCP bridge address"><button id="mc">Connect</button></div>
+<div id="vp"><canvas id="cv"></canvas><div id="ex"></div></div>
+<div id="pn"></div>
+<div class="bar t"><button data-a="emitter">+ Emitter</button><button data-a="ring">+ Ring</button><button data-a="beam">+ Beam</button><button data-a="sphere">+ Sphere</button><select id="ps" aria-label="Presets"></select><button id="pl">Play</button><span class="sp"></span><button class="d" id="bk">Delete</button></div>
+<div id="st"><span id="cam"></span><span id="cnt"></span><span id="ms">MCP off</span></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const D={emitter:{c1:"#6fb6ff",cm:"#6fb6ff",c2:"#ffffff",size:1.2,rate:60,life:1.2,speed:8,spread:60,grav:0,pw:1,burst:0,x:0,y:1},sphere:{c:"#ff8a3d",s0:1,s1:16,dur:.7,x:0,y:3},ring:{c:"#6fb6ff",s0:1,s1:14,dur:0.8,x:0,y:0.2},beam:{c:"#9fd0ff",len:12,width:0.6,x:0,y:3}};
+const XY=[["x","X",-20,20,.5],["y","Height",0,20,.5]];
+const S={emitter:[["size","Size",.1,6,.1],["rate","Rate",5,200,1],["life","Lifetime",.2,4,.1],["speed","Speed",0,40,.5],["spread","Spread",0,180,1],["grav","Gravity",-20,60,.5],["pw","Fade curve",.5,3,.1],["burst","Burst (0=stream)",0,200,5],...XY],sphere:[["s0","Start size",.2,10,.1],["s1","End size",1,40,.5],["dur","Duration",.2,3,.1],...XY],ring:[["s0","Start size",.2,10,.1],["s1","End size",1,40,.5],["dur","Duration",.2,3,.1],...XY],beam:[["len","Length",1,40,.5],["width","Width",.1,3,.1],...XY]};
+const CL={emitter:[["c1","Start"],["cm","Middle"],["c2","End"]],sphere:[["c","Color"]],ring:[["c","Color"]],beam:[["c","Color"]]};
+let items=[],sel=null,nid=1,H=[],hi=-1,rs=0;
+// ---- scene
+const cv=$("#cv"),R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+const sc=new THREE.Scene();sc.background=new THREE.Color(0x87b5e8);sc.fog=new THREE.Fog(0x87b5e8,60,220);
+const cam=new THREE.PerspectiveCamera(60,1,.1,500);
+let th=.8,ph=1.2,rd=26;const tg=new THREE.Vector3(0,3,0);
+function setCam(){cam.position.set(tg.x+rd*Math.sin(ph)*Math.sin(th),tg.y+rd*Math.cos(ph),tg.z+rd*Math.sin(ph)*Math.cos(th));cam.lookAt(tg)}
+const c2=document.createElement("canvas");c2.width=c2.height=2;const g2=c2.getContext("2d");g2.fillStyle="#c9d3e6";g2.fillRect(0,0,2,2);g2.fillStyle="#b4bfd6";g2.fillRect(0,0,1,1);g2.fillRect(1,1,1,1);
+const ft=new THREE.CanvasTexture(c2);ft.magFilter=THREE.NearestFilter;ft.wrapS=ft.wrapT=THREE.RepeatWrapping;ft.repeat.set(100,100);
+const fl=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshBasicMaterial({map:ft}));fl.rotation.x=-Math.PI/2;sc.add(fl);
+function ln(a,b,c){const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints([a,b]),new THREE.LineBasicMaterial({color:c}));l.position.y=.02;sc.add(l)}
+ln(new THREE.Vector3(-200,0,0),new THREE.Vector3(200,0,0),0xe04040);ln(new THREE.Vector3(0,0,-200),new THREE.Vector3(0,0,200),0x3070e0);
+const sp=document.createElement("canvas");sp.width=sp.height=64;const sg=sp.getContext("2d"),gr=sg.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,"#fff");gr.addColorStop(1,"#0000");sg.fillStyle=gr;sg.fillRect(0,0,64,64);const spT=new THREE.CanvasTexture(sp);
+// ---- items
+const N=300;
+function build(it){const p=it.p;
+ if(it.type==="emitter"){const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.BufferAttribute(new Float32Array(N*3),3));g.setAttribute("color",new THREE.BufferAttribute(new Float32Array(N*3),3));
+  it.pos=g.attributes.position.array;it.col=g.attributes.color.array;it.vel=new Float32Array(N*3);it.age=new Float32Array(N).fill(1e9);it.life=new Float32Array(N).fill(1);it.cur=0;it.acc=0;
+  it.o=new THREE.Points(g,new THREE.PointsMaterial({size:1,map:spT,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));it.o.frustumCulled=false}
+ else if(it.type==="ring"||it.type==="sphere"){it.o=new THREE.Mesh(it.type==="sphere"?new THREE.SphereGeometry(.5,24,16):new THREE.CylinderGeometry(.5,.5,.2,48),new THREE.MeshBasicMaterial({transparent:true}))}
+ else{const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.BufferAttribute(new Float32Array(15*3),3));it.o=new THREE.Line(g,new THREE.LineBasicMaterial());it.j=0}
+ sc.add(it.o);place(it)}
+function place(it){const p=it.p;if(it.type!=="emitter")it.o.position.set(p.x,p.y,0)}
+function unbuild(it){sc.remove(it.o);it.o.geometry.dispose();it.o.material.dispose()}
+function add(type,props){const it={id:nid++,type,p:{...D[type],...(props||{})}};it.name=type+it.id;items.push(it);build(it);pick(it.id);snap();return it}
+function find(id){return items.find(i=>i.id===+id)}
+function set(id,props){const it=find(id);if(!it)throw new Error("no item "+id);Object.assign(it.p,props);place(it);ui();snap();return it.id}
+function del(id){const i=items.findIndex(x=>x.id===+id);if(i<0)throw new Error("no item "+id);unbuild(items[i]);items.splice(i,1);if(sel===+id)sel=null;ui();snap()}
+function clear(){items.forEach(unbuild);items=[];sel=null;ui();snap()}
+function pick(id){sel=id;ui()}
+// ---- animate
+const tc=new THREE.Color(),tm=new THREE.Color(),ta=new THREE.Color(),tb=new THREE.Color();let last=performance.now(),fr=0;
+function tick(now){const dt=Math.min((now-last)/1e3,.05);last=now;
+ for(const it of items){const p=it.p;
+  if(it.type==="emitter"){it.acc+=p.burst>0?0:p.rate*dt;ta.set(p.c1);tm.set(p.cm);tb.set(p.c2);const ox=p.x,oy=p.y;
+   while(it.acc>=1){it.acc--;const i=it.cur;it.cur=(i+1)%N;const a=Math.random()*Math.PI*2,s=Math.sin(THREE.MathUtils.degToRad(p.spread)*Math.random()),v=p.speed*(.7+Math.random()*.3);
+    it.vel[i*3]=Math.cos(a)*s*v;it.vel[i*3+1]=Math.sqrt(1-s*s)*v;it.vel[i*3+2]=Math.sin(a)*s*v;it.pos[i*3]=ox;it.pos[i*3+1]=oy;it.pos[i*3+2]=0;it.age[i]=0;it.life[i]=p.life*(.7+Math.random()*.3)}
+   for(let i=0;i<N;i++){if(it.age[i]>=it.life[i]){it.col[i*3]=it.col[i*3+1]=it.col[i*3+2]=0;continue}
+    it.age[i]+=dt;it.vel[i*3+1]-=p.grav*dt;const k=it.age[i]/it.life[i];it.pos[i*3]+=it.vel[i*3]*dt;it.pos[i*3+1]+=it.vel[i*3+1]*dt;it.pos[i*3+2]+=it.vel[i*3+2]*dt;
+    (k<.5?tc.copy(ta).lerp(tm,k*2):tc.copy(tm).lerp(tb,(k-.5)*2)).multiplyScalar(1-k);it.col[i*3]=tc.r;it.col[i*3+1]=tc.g;it.col[i*3+2]=tc.b}
+   it.o.geometry.attributes.position.needsUpdate=it.o.geometry.attributes.color.needsUpdate=true;it.o.material.size=p.size*1.6}
+  else if(it.type==="ring"||it.type==="sphere"){const t=(now/1e3%(p.dur+.4))/p.dur,k=Math.min(t,1),e=1-(1-k)*(1-k),s=p.s0+(p.s1-p.s0)*e;it.o.scale.set(s,it.type==="sphere"?s:1,s);it.o.material.color.set(p.c);it.o.material.opacity=t>1?0:1-k}
+  else{it.j-=dt;if(it.j<=0){it.j=.07;const a=it.o.geometry.attributes.position;for(let i=0;i<15;i++){const f=i/14,m=i===0||i===14?0:1;a.setXYZ(i,(f-.5)*p.len,(Math.random()-.5)*p.width*2*m,(Math.random()-.5)*p.width*2*m)}a.needsUpdate=true}it.o.material.color.set(p.c)}}
+ R.render(sc,cam);if(++fr%10===0)$("#cam").textContent="Cam "+cam.position.x.toFixed(1)+", "+cam.position.y.toFixed(1)+", "+cam.position.z.toFixed(1);requestAnimationFrame(tick)}
+function fit(){const r=$("#vp").getBoundingClientRect();R.setSize(r.width,r.height,false);cam.aspect=r.width/r.height;cam.updateProjectionMatrix()}
+new ResizeObserver(fit).observe($("#vp"));setCam();fit();requestAnimationFrame(tick);
+// ---- touch orbit / pinch zoom
+const pt=new Map();let pd=0;
+cv.addEventListener("pointerdown",e=>{cv.setPointerCapture(e.pointerId);pt.set(e.pointerId,[e.clientX,e.clientY]);pd=0});
+cv.addEventListener("pointerup",e=>pt.delete(e.pointerId));cv.addEventListener("pointercancel",e=>pt.delete(e.pointerId));
+cv.addEventListener("pointermove",e=>{if(!pt.has(e.pointerId))return;const o=pt.get(e.pointerId);
+ if(pt.size===1){th-=(e.clientX-o[0])*.008;ph=Math.max(.1,Math.min(1.5,ph-(e.clientY-o[1])*.008))}
+ pt.set(e.pointerId,[e.clientX,e.clientY]);
+ if(pt.size===2){const [a,b]=[...pt.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pd)rd=Math.max(4,Math.min(120,rd*pd/d));pd=d}setCam()});
+cv.addEventListener("wheel",e=>{e.preventDefault();rd=Math.max(4,Math.min(120,rd*(1+e.deltaY*.001)));setCam()},{passive:false});
+// ---- UI
+function ui(){const ex=$("#ex");ex.textContent="";
+ items.forEach(it=>{const d=document.createElement("div");d.className="row"+(it.id===sel?" s":"");d.textContent=it.name;d.onclick=()=>pick(it.id);ex.append(d)});
+ if(!items.length)ex.textContent="Nothing here yet. Add an emitter, ring or beam.";
+ $("#cnt").textContent=items.length+" items";
+ const pn=$("#pn");pn.textContent="";const it=find(sel);pn.classList.toggle("o",!!it);if(!it)return;
+ CL[it.type].forEach(([k,l])=>{const f=document.createElement("div");f.className="f";const a=document.createElement("span");a.textContent=l;const i=document.createElement("input");i.type="color";i.value=it.p[k];i.oninput=()=>{it.p[k]=i.value};i.onchange=snap;f.append(a,i,document.createElement("span"));pn.append(f)});
+ S[it.type].forEach(([k,l,mn,mx,st])=>{const f=document.createElement("div");f.className="f";const a=document.createElement("span");a.textContent=l;const i=document.createElement("input");i.type="range";i.min=mn;i.max=mx;i.step=st;i.value=it.p[k];const v=document.createElement("span");v.textContent=it.p[k];i.oninput=()=>{it.p[k]=+i.value;v.textContent=i.value;place(it)};i.onchange=snap;f.append(a,i,v);pn.append(f)})}
+document.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>add(b.dataset.a));
+$("#bk").onclick=()=>{if(sel)del(sel)};$("#bn").onclick=()=>{if(!items.length||confirmNew())clear()};
+let armed=0;function confirmNew(){if(Date.now()-armed<3000)return true;armed=Date.now();$("#bn").textContent="Tap again";setTimeout(()=>$("#bn").textContent="New",3000);return false}
+$("#bx").onclick=()=>{$("#ex").classList.toggle("o");$("#bx").classList.toggle("on")};
+$("#bm").onclick=()=>$("#mcp").classList.toggle("o");
+// ---- export (.rbxmx)
+const f4=n=>+(+n).toFixed(4),rgb=h=>[1,3,5].map(i=>f4(parseInt(h.substr(i,2),16)/255)).join(" ");
+const X=(n,v)=>`<float name="${n}">${f4(v)}</float>`,V3=(n,x,y,z)=>`<Vector3 name="${n}"><X>${f4(x)}</X><Y>${f4(y)}</Y><Z>${f4(z)}</Z></Vector3>`;
+const CF=(x,y,z,r)=>`<CoordinateFrame name="CFrame"><X>${f4(x)}</X><Y>${f4(y)}</Y><Z>${f4(z)}</Z>${r?"<R00>0</R00><R01>-1</R01><R02>0</R02><R10>1</R10><R11>0</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22>":"<R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22>"}</CoordinateFrame>`;
+let rc=0;const item=(cls,props,kids,ref)=>`<Item class="${cls}" referent="${ref||"RBX"+rc++}"><Properties>${props}</Properties>${kids||""}</Item>`;
+const nm=n=>`<string name="Name">${n}</string>`;
+const base=(n,x,y,z,sz,r,extra)=>nm(n)+"<bool name=\"Anchored\">true</bool><bool name=\"CanCollide\">false</bool>"+CF(x,y,z,r)+V3("Size",...sz)+(extra||"");
+function exportXml(){rc=0;let out="";
+ for(const it of items){const p=it.p;
+  if(it.type==="emitter"){const pe=item("ParticleEmitter",nm(it.name)+`<ColorSequence name="Color">0 ${rgb(p.c1)} 0 .5 ${rgb(p.cm)} 0 1 ${rgb(p.c2)} 0 </ColorSequence><NumberSequence name="Size">${[0,.25,.5,.75,1].map(k=>k+" "+f4(p.size*Math.pow(1-k,p.pw))+" 0").join(" ")} </NumberSequence><NumberSequence name="Transparency">0 0 0 0.7 0.3 0 1 1 0 </NumberSequence><NumberRange name="Lifetime">${f4(p.life*.7)} ${f4(p.life)} </NumberRange><NumberRange name="Speed">${f4(p.speed*.7)} ${f4(p.speed)} </NumberRange><Vector2 name="SpreadAngle"><X>${f4(p.spread)}</X><Y>${f4(p.spread)}</Y></Vector2>`+X("Rate",p.burst>0?0:p.rate)+X("LightEmission",1)+V3("Acceleration",0,-p.grav,0)+`<Content name="Texture"><url>rbxasset://textures/particles/sparkles_main.dds</url></Content>`);
+   out+=item("Part",base(it.name+"Part",p.x,p.y,0,[1,1,1],0,X("Transparency",1)),pe+(p.burst>0?item("Script",nm("Burst")+`<ProtectedString name="Source"><![CDATA[for _,e in script.Parent:GetDescendants() do if e:IsA("ParticleEmitter") then e:Emit(${p.burst}) end end]]></ProtectedString>`):""))}
+  else if(it.type==="ring"||it.type==="sphere"){const sph=it.type==="sphere",t0=sph?p.s0:.2,t1=sph?p.s1:.2;
+   const sc2=`local TS=game:GetService("TweenService")\nlocal p=script.Parent\np.Size=Vector3.new(${t0},${p.s0},${p.s0})\np.Transparency=0\nTS:Create(p,TweenInfo.new(${p.dur},Enum.EasingStyle.Quad,Enum.EasingDirection.Out),{Size=Vector3.new(${t1},${p.s1},${p.s1}),Transparency=1}):Play()`;
+   out+=item("Part",base(it.name,p.x,p.y,0,[t0,p.s0,p.s0],sph?0:1,`<token name="Shape">${sph?0:2}</token><token name="Material">288</token><Color3uint8 name="Color3uint8">${0xFF000000+parseInt(p.c.slice(1),16)}</Color3uint8>`),item("Script",nm("Play")+`<ProtectedString name="Source"><![CDATA[${sc2}]]></ProtectedString>`))}
+  else{const a0="RBX"+rc++,a1="RBX"+rc++,h=p.len/2;
+   const at=(r,n,x)=>item("Attachment",nm(n)+CF(x,0,0,0),"",r);
+   out+=item("Part",base(it.name+"Part",p.x,p.y,0,[1,1,1],0,X("Transparency",1)),at(a0,"A0",-h)+at(a1,"A1",h)+item("Beam",nm(it.name)+`<Ref name="Attachment0">${a0}</Ref><Ref name="Attachment1">${a1}</Ref><ColorSequence name="Color">0 ${rgb(p.c)} 0 1 ${rgb(p.c)} 0 </ColorSequence>`+X("Width0",p.width)+X("Width1",p.width)+X("LightEmission",1)+"<int name=\"Segments\">14</int>"+X("CurveSize0",1.5)+X("CurveSize1",-1.5)))}}
+ return `<roblox version="4">${item("Model",nm("VFX"),out)}</roblox>`}
+async function download(ext){ext=ext||"rbxm";if(!items.length){$("#ms").textContent="Add something first";return}
+ const xml=exportXml();let cap=null;try{cap=await claude.use("downloads")}catch(e){}
+ try{if(cap){await cap.save({filename:"VFX.rbxmx.txt",data:xml});$("#ms").textContent="Saved. Rename to VFX.rbxmx, then drag into Studio"}
+  else{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([xml],{type:"application/xml"}));a.download="VFX."+ext;a.click()}}catch(e){$("#ms").textContent="Save cancelled"}}
+$("#bd").onclick=()=>download();$("#b2").onclick=()=>download("rbxmx");
+// ---- MCP bridge (WebSocket to mcp-server.mjs)
+const API={create_emitter:a=>add("emitter",a).id,create_ring:a=>add("ring",a).id,create_beam:a=>add("beam",a).id,create_sphere:a=>add("sphere",a).id,apply_preset:a=>{if(!PR[a.name])throw new Error("presets: "+Object.keys(PR).join(", "));preset(a.name);return items.length},set_property:a=>set(a.id,a.props),delete_item:a=>del(a.id),clear:()=>clear(),list_items:()=>items.map(i=>({id:i.id,type:i.type,props:i.p})),export_rbxmx:()=>exportXml()};
+let ws=null;
+$("#mc").onclick=()=>{if(ws){ws.close();return}try{localStorage.setItem("vfxm",$("#mu").value)}catch(e){}
+ try{ws=new WebSocket($("#mu").value)}catch(e){$("#ms").textContent="Bad address";ws=null;return}
+ ws.onopen=()=>{$("#dot").classList.add("on");$("#ms").textContent="MCP live";$("#mc").textContent="Disconnect"};
+ ws.onclose=ws.onerror=()=>{ws=null;$("#dot").classList.remove("on");$("#ms").textContent="MCP off";$("#mc").textContent="Connect"};
+ ws.onmessage=m=>{let q;try{q=JSON.parse(m.data)}catch(e){return}
+  let r;try{r={id:q.id,result:API[q.tool]?API[q.tool](q.args||{}):(()=>{throw new Error("unknown tool")})()}}catch(e){r={id:q.id,error:String(e.message)}}
+  ws.send(JSON.stringify(r))}};
+const PR={"Lightning slam":[["beam",{c:"#9fd0ff",len:16,width:1.2,y:4}],["ring",{c:"#9fd0ff",s1:26,dur:.6}],["emitter",{c1:"#ffffff",cm:"#9fd0ff",c2:"#2a4aff",speed:22,spread:180,burst:80,life:.7,grav:10,size:.8}]],"Fire burst":[["sphere",{c:"#ff8a3d",s1:14,dur:.5,y:3}],["emitter",{c1:"#fff2a8",cm:"#ff7a1a",c2:"#661100",speed:14,spread:90,rate:90,life:1.4,grav:-6,size:2}]],"Ice shockwave":[["ring",{c:"#bfeaff",s1:32,dur:.9}],["emitter",{c1:"#ffffff",cm:"#9fdcff",c2:"#3a7bd5",speed:10,spread:70,rate:70,life:1.5,grav:4,size:1}]],"Energy aura":[["emitter",{c1:"#d6a2ff",cm:"#8a4dff",c2:"#2a0a66",speed:3,spread:25,rate:120,life:2,grav:-3,size:1.4}],["ring",{c:"#8a4dff",s0:3,s1:7,dur:1.2}]]};
+function preset(n){(PR[n]||[]).forEach(([t,p])=>add(t,p))}
+function snap(){if(rs)return;H=H.slice(0,hi+1);H.push(JSON.stringify(items.map(i=>[i.type,i.name,i.p])));hi=H.length-1;try{localStorage.setItem("vfxp",H[hi])}catch(e){}}
+function restore(j){rs=1;clear();JSON.parse(j).forEach(([t,n,p])=>{add(t,p).name=n});rs=0;ui()}
+$("#bu").onclick=()=>{if(hi>0){hi--;restore(H[hi])}};$("#br").onclick=()=>{if(hi<H.length-1){hi++;restore(H[hi])}};
+$("#pl").onclick=()=>items.forEach(it=>{if(it.type==="emitter")it.acc+=it.p.burst||0});
+const ps=$("#ps");ps.innerHTML="<option value=''>Presets</option>"+Object.keys(PR).map(k=>"<option>"+k+"</option>").join("");ps.onchange=()=>{if(ps.value)preset(ps.value);ps.value=""};
+ui();try{const m=localStorage.getItem("vfxm");if(m)$("#mu").value=m;const sv=localStorage.getItem("vfxp");if(sv)restore(sv);else add("emitter")}catch(e){add("emitter")}if("serviceWorker" in navigator)navigator.serviceWorker.register("sw-v2.js").catch(()=>{});
+</script></body></html>
